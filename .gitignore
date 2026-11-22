@@ -221,3 +221,45 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ========================================
+# HieraPatch - Research File Protection
+# ========================================
+
+# Datasets
+/data/
+/datasets/raw/
+/mvtec/
+/MVTecAD/
+/DTD/
+
+# Model checkpoints and weights
+*.pth
+*.pt
+*.ckpt
+*.safetensors
+/models_backup/
+/checkpoints/
+/weights/
+
+# Experimental outputs
+/logs/
+/runs/
+/outputs/
+/tensorboard/
+*.log
+
+# Sensitive configuration files
+.env
+.env.*
+!.env.example
+*credentials*
+*secret*
+*.pem
+*.key
+id_rsa
+id_ed25519
+
+# Local server configurations
+config_private.yaml
+config_local.yaml
