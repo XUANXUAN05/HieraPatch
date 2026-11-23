@@ -1,4 +1,3 @@
-
 # HieraPatch
 
 HieraPatch is a two-stage framework for industrial anomaly detection and hierarchical defect classification on the MVTec AD dataset.
@@ -27,6 +26,12 @@ The implementation is based on Python and PyTorch. The main dependencies include
 - TensorBoard
 
 A CUDA-enabled GPU is recommended for model training.
+
+Install the required dependencies:
+
+```bash
+pip install -r requirements.txt
+```
 
 ## 3. Dataset
 
