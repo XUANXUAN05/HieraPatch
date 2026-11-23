@@ -1046,14 +1046,9 @@ def run_single_category_experiment(category, data_dir, device, base_patch_dir=".
     return results
 
 def run_all_categories_individually():
-
-    print("=" * 80)
-    print("MVTec 15个类别分别训练测试实验")
-    print("=" * 80)
-
-    data_dir = "/home/zhangxx/datasets/MVTecAD"
-    #data_dir = "/home/zhangxuanxuan/industry/dataset/MVTecAD"
-    device = get_safe_device('cuda:1')
+    
+    data_dir = "./data/MVTecAD"
+    device = get_safe_device('cuda:0')
 
     from datasets.mvtecall import MVTEC_CATEGORIES
     categories = MVTEC_CATEGORIES
@@ -1075,8 +1070,6 @@ def run_all_categories_individually():
     }
 
     for i, category in enumerate(categories):
-        print(f"\n进度: {i + 1}/{len(categories)} - 正在处理 {category}")
-
         try:
             category_result = run_single_category_experiment(
                 category=category,
@@ -1112,9 +1105,6 @@ def run_all_categories_individually():
             if 'error' in category_result:
                 overall_stats['failed_categories'].append(category)
 
-            print(f"{category} 完成 - Stage1: {'✓' if category_result.get('stage1_success') else '✗'}, "
-                  f"Stage2: {'✓' if category_result.get('stage2_success') else '✗'}")
-
         except Exception as e:
             print(f"{category} 实验失败: {e}")
             overall_stats['failed_categories'].append(category)
@@ -1146,9 +1136,8 @@ def run_all_categories_individually():
         overall_stats['mean_stage2_recall'] = np.mean(overall_stats['stage2_recalls'])
         overall_stats['std_stage2_recall'] = np.std(overall_stats['stage2_recalls'])
 
-    # 输出汇总结果
     print("\n" + "=" * 80)
-    print("实验汇总结果")
+    print("Result")
     print("=" * 80)
 
     print(f"总类别数: {overall_stats['total_categories']}")
@@ -1281,9 +1270,8 @@ if __name__ == "__main__":
 '''
 if __name__ == "__main__":
 
-    #data_dir = "/home/zhangxuanxuan/industry/dataset/MVTecAD"
-    data_dir = "/home/zhangxx/datasets/MVTecAD"
-    device = get_safe_device('cuda:2')
+    data_dir = "./data/MVTecAD"
+    device = get_safe_device('cuda:0')
 
     result = run_single_category_experiment(
         category='tile',
