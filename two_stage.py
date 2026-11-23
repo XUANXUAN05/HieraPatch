@@ -113,14 +113,12 @@ class PatchBasedDefectClassifier(torch.nn.Module):
         self.patch_aggregation = patch_aggregation
         self.use_patch_attention = use_patch_attention
 
-        # Patch级特征处理
         if use_patch_attention:
             self.patch_attention = PatchAttentionModule(in_planes, hidden // 2)
             effective_input_dim = hidden // 2
         else:
             effective_input_dim = in_planes
 
-        # 构建分类器主体
         if architecture == "enhanced_mlp":
             self.classifier = self._build_enhanced_mlp(effective_input_dim, num_classes,
                                                        hidden, n_layers, dropout,
@@ -173,7 +171,7 @@ class PatchBasedDefectClassifier(torch.nn.Module):
                 aggregated_features = self.patch_attention(patch_features)
             else:
                 aggregated_features = patch_features.mean(dim=1)
-        else:  # [B, D] - 2D输入
+        else:  
             if self.use_patch_attention and hasattr(self, 'patch_attention'):
                 patch_features_3d = patch_features.unsqueeze(1)  # [B, D] -> [B, 1, D]
                 aggregated_features = self.patch_attention(patch_features_3d)
@@ -424,7 +422,6 @@ class EnhancedTwoStageSimpleNet(SimpleNet):
                 'confusion_matrix': np.zeros((self.num_defect_classes, self.num_defect_classes))
             }
 
-        # 计算指标
         all_predictions = np.array(all_predictions)
         all_labels = np.array(all_labels)
 
@@ -485,45 +482,33 @@ class EnhancedTwoStageSimpleNet(SimpleNet):
         original_meta_epochs = self.meta_epochs
         original_gan_epochs = self.gan_epochs
 
-        print(f"原始参数: {original_meta_epochs} meta epochs, {original_gan_epochs} gan epochs")
-
         phase1_meta_epochs = original_meta_epochs // 3
         phase1_gan_epochs = original_gan_epochs // 3
-
-        print(f"第一阶段: {phase1_meta_epochs} meta epochs, {phase1_gan_epochs} gan epochs")
 
         self.meta_epochs = phase1_meta_epochs
         self.gan_epochs = phase1_gan_epochs
 
-        print("执行第一阶段训练...")
         result1 = self.train(training_data, test_data)
 
         phase2_meta_epochs = original_meta_epochs // 3
         phase2_gan_epochs = original_gan_epochs // 3
 
-        print(f"第二阶段: {phase2_meta_epochs} meta epochs, {phase2_gan_epochs} gan epochs")
-
         self.meta_epochs = phase2_meta_epochs
         self.gan_epochs = phase2_gan_epochs
 
-        print("执行第二阶段训练...")
         result2 = self.train(training_data, test_data)
 
         phase3_meta_epochs = original_meta_epochs - phase1_meta_epochs - phase2_meta_epochs
         phase3_gan_epochs = original_gan_epochs - phase1_gan_epochs - phase2_gan_epochs
 
-        print(f"第三阶段: {phase3_meta_epochs} meta epochs, {phase3_gan_epochs} gan epochs")
-
         self.meta_epochs = phase3_meta_epochs
         self.gan_epochs = phase3_gan_epochs
 
-        print("执行第三阶段训练...")
         result3 = self.train(training_data, test_data)
 
         self.meta_epochs = original_meta_epochs
         self.gan_epochs = original_gan_epochs
-
-        print("渐进式训练完成")
+        
         return result3
 
     def _extract_anomaly_patches_enhanced(self, images, return_patch_info=False):
@@ -720,7 +705,6 @@ class EnhancedTwoStageSimpleNet(SimpleNet):
         self.category = category
 
         if defect_classes is None:
-            print("未提供defect_classes，使用默认类别")
             self.defect_classes = ['crack', 'pit', 'scratch']
         else:
             self.defect_classes = defect_classes
@@ -838,7 +822,6 @@ class EnhancedTwoStageSimpleNet(SimpleNet):
                         elif dtype_lower in name2idx:
                             defect_labels.append(name2idx[dtype_lower])
                         else:
-                            print(f"发现未知缺陷类型 '{dtype}'，将其添加到类别列表")
                             if dtype_lower not in [cls.lower() for cls in self.defect_classes]:
                                 self.defect_classes.append(dtype_lower)
                                 self.num_defect_classes = len(self.defect_classes)
@@ -1108,13 +1091,11 @@ class EnhancedTwoStageSimpleNet(SimpleNet):
                 'stage2_val_accs': [],
                 'stage2_learning_rates': []
             })
-            print("初始化训练历史记录")
 
         if use_hierarchical:
             if not self.training_history.get('stage2_coarse_accs'):
                 self.training_history['stage2_coarse_accs'] = []
                 self.training_history['stage2_fine_accs'] = []
-                print("初始化层次化分类监控指标")
 
         optimizer = torch.optim.AdamW(
             self.defect_classifier.parameters(),
@@ -1198,7 +1179,6 @@ class EnhancedTwoStageSimpleNet(SimpleNet):
                         train_total += labels.size(0)
                         train_correct += predicted.eq(labels).sum().item()
                     else:
-                        print(f"不常见的outputs形状: {outputs.shape}, labels形状: {labels.shape}")
                         if len(outputs.shape) == 3:
                             outputs = outputs.mean(dim=1)  # outputs[:, 0, :]
                         if len(labels.shape) == 0:
@@ -1219,7 +1199,6 @@ class EnhancedTwoStageSimpleNet(SimpleNet):
                     train_loss += loss.item()
 
                 except Exception as e:
-                    print(f"训练批次错误: {e}")
                     continue
             train_acc = 100.0 * train_correct / train_total if train_total > 0 else 0
             avg_train_loss = train_loss / len(train_loader)
@@ -1280,9 +1259,6 @@ class EnhancedTwoStageSimpleNet(SimpleNet):
         if best_model_state:
             self.defect_classifier.load_state_dict(best_model_state['defect_classifier'])
 
-        print(f"\n训练历史统计:")
-        print(f"  记录的训练轮数: {len(self.training_history['stage2_train_losses'])}")
-        print(f"  记录的验证轮数: {len(self.training_history['stage2_val_losses'])}")
         if use_hierarchical:
             print(f"  分类器类型: HierarchicalDefectClassifier")
 
@@ -1291,7 +1267,6 @@ class EnhancedTwoStageSimpleNet(SimpleNet):
     def train_stage2_with_hard_mining(self, train_loader, val_loader=None, test_loader=None):
 
         if not hasattr(self, 'defect_classifier') or self.defect_classifier is None:
-            print("Stage2分类器未初始化")
             return 0.0
 
         if not hasattr(self, 'training_history'):
@@ -1372,14 +1347,11 @@ class EnhancedTwoStageSimpleNet(SimpleNet):
                         else:
                             labels = labels.to(self.device).long()
 
-                    # 特征空间数据增强
                     patch_features = self.augment_patch_features(patch_features, training=True)
 
-                    # 前向传播
                     optimizer.zero_grad()
                     outputs = self.defect_classifier(patch_features)
 
-                    # 困难样本挖掘策略
                     if epoch >= loss_warmup_epochs:
                         loss_per_sample = criterion_for_mining(outputs, labels)
 
@@ -1424,7 +1396,6 @@ class EnhancedTwoStageSimpleNet(SimpleNet):
                     train_correct += predicted.eq(labels).sum().item()
 
                 except Exception as e:
-                    print(f"训练批次错误: {e}")
                     continue
             train_acc = 100.0 * train_correct / train_total if train_total > 0 else 0
             avg_train_loss = train_loss / len(train_loader)
@@ -1471,7 +1442,6 @@ class EnhancedTwoStageSimpleNet(SimpleNet):
 
             scheduler.step()
 
-            # 打印信息
             if (epoch + 1) % 10 == 0 or epoch == 0:
                 hard_ratio = hard_samples_count / train_total if train_total > 0 else 0
                 status = "[Hard Mining]" if epoch >= loss_warmup_epochs else "[Warmup]"
@@ -1486,7 +1456,6 @@ class EnhancedTwoStageSimpleNet(SimpleNet):
                           f'Train Loss: {avg_train_loss:.4f}, Train Acc: {train_acc:.2f}%, '
                           f'Hard Samples: {hard_ratio:.1%}')
 
-            # 早停
             if val_loader and patience_counter >= patience:
                 print(f'Early stopping at epoch {epoch + 1}')
                 print(f'Best validation accuracy: {best_val_acc:.2f}%')
@@ -1515,7 +1484,7 @@ class EnhancedTwoStageSimpleNet(SimpleNet):
 
         if hasattr(model, 'defect_classifier') and model.defect_classifier:
             classifier_type = type(model.defect_classifier).__name__
-            print(f"\n2. 分类器类型: {classifier_type}")
+            print(f"\n 分类器类型: {classifier_type}")
 
             if classifier_type == "HierarchicalDefectClassifier":
                 print(f"   层次结构: {model.defect_classifier.hierarchy}")
@@ -1532,11 +1501,6 @@ class EnhancedTwoStageSimpleNet(SimpleNet):
 
             total_params = sum(p.numel() for p in model.defect_classifier.parameters())
             trainable_params = sum(p.numel() for p in model.defect_classifier.parameters() if p.requires_grad)
-            print(f"\n3. 参数统计:")
-            print(f"   总参数: {total_params:,}")
-            print(f"   可训练: {trainable_params:,}")
-
-        print(f"\n4. 计算设备: {model.device}")
 
         print("=" * 40)
 
@@ -1588,7 +1552,6 @@ class EnhancedTwoStageSimpleNet(SimpleNet):
                             val_loss += loss.item()
 
                     except Exception as e:
-                        print(f"验证时出错: {e}")
                         continue
         finally:
             self.use_feature_augmentation = old_use_aug
