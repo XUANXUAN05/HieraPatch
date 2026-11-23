@@ -150,10 +150,9 @@ class NetworkFeatureAggregator(torch.nn.Module):
                 self.outputs, extract_layer, layers_to_extract_from[-1]
             )
 
-            # 改进的层查找逻辑
             network_layer = self._find_layer(backbone, extract_layer)
             if network_layer is None:
-                raise ValueError(f"无法找到层 '{extract_layer}'。请检查层名是否正确。")
+                raise ValueError(f"无法找到层 '{extract_layer}'")
 
             if isinstance(network_layer, torch.nn.Sequential):
                 self.backbone.hook_handles.append(
@@ -166,17 +165,13 @@ class NetworkFeatureAggregator(torch.nn.Module):
         self.to(self.device)
 
     def _find_layer(self, model, layer_name):
-        """改进的层查找方法"""
         try:
-            # 方法1: 直接通过名称查找
             if hasattr(model, layer_name):
                 return getattr(model, layer_name)
 
-            # 方法2: 通过 _modules 字典查找
             if layer_name in model._modules:
                 return model._modules[layer_name]
 
-            # 方法3: 处理带点的层名 (如 "layer1.0")
             if "." in layer_name:
                 parts = layer_name.split(".")
                 current_module = model
@@ -195,13 +190,11 @@ class NetworkFeatureAggregator(torch.nn.Module):
                         return None
                 return current_module
 
-            # 方法4: 尝试数字索引 (适用于 Sequential 模型)
             if layer_name.isnumeric() and isinstance(model, torch.nn.Sequential):
                 idx = int(layer_name)
                 if 0 <= idx < len(model):
                     return model[idx]
 
-            # 方法5: 遍历所有模块查找
             for name, module in model.named_modules():
                 if name == layer_name or name.endswith('.' + layer_name):
                     return module
@@ -213,10 +206,9 @@ class NetworkFeatureAggregator(torch.nn.Module):
             return None
 
     def print_available_layers(self):
-        """打印所有可用的层名，帮助调试"""
         print("可用的层名:")
         for name, module in self.backbone.named_modules():
-            if name:  # 跳过根模块
+            if name:  
                 print(f"  {name}: {type(module).__name__}")
 
     def forward(self, images, eval=True):
@@ -238,68 +230,6 @@ class NetworkFeatureAggregator(torch.nn.Module):
         _input = torch.ones([1] + list(input_shape)).to(self.device)
         _output = self(_input)
         return [_output[layer].shape[1] for layer in self.layers_to_extract_from]
-'''
-class NetworkFeatureAggregator(torch.nn.Module):
-    """Efficient extraction of network features."""
-
-    def __init__(self, backbone, layers_to_extract_from, device, train_backbone=False):
-        super(NetworkFeatureAggregator, self).__init__()
-    
-        self.layers_to_extract_from = layers_to_extract_from
-        self.backbone = backbone
-        self.device = device
-        self.train_backbone = train_backbone
-        if not hasattr(backbone, "hook_handles"):
-            self.backbone.hook_handles = []
-        for handle in self.backbone.hook_handles:
-            handle.remove()
-        self.outputs = {}
-
-        for extract_layer in layers_to_extract_from:
-            forward_hook = ForwardHook(
-                self.outputs, extract_layer, layers_to_extract_from[-1]
-            )
-            if "." in extract_layer:
-                extract_block, extract_idx = extract_layer.split(".")
-                network_layer = backbone.__dict__["_modules"][extract_block]
-                if extract_idx.isnumeric():
-                    extract_idx = int(extract_idx)
-                    network_layer = network_layer[extract_idx]
-                else:
-                    network_layer = network_layer.__dict__["_modules"][extract_idx]
-            else:
-                network_layer = backbone.__dict__["_modules"][extract_layer]
-
-            if isinstance(network_layer, torch.nn.Sequential):
-                self.backbone.hook_handles.append(
-                    network_layer[-1].register_forward_hook(forward_hook)
-                )
-            else:
-                self.backbone.hook_handles.append(
-                    network_layer.register_forward_hook(forward_hook)
-                )
-        self.to(self.device)
-
-    def forward(self, images, eval=True):
-        self.outputs.clear()
-        if self.train_backbone and not eval:
-            self.backbone(images)
-        else:
-            with torch.no_grad():
-                # The backbone will throw an Exception once it reached the last
-                # layer to compute features from. Computation will stop there.
-                try:
-                    _ = self.backbone(images)
-                except LastLayerToExtractReachedException:
-                    pass
-        return self.outputs
-
-    def feature_dimensions(self, input_shape):
-        """Computes the feature dimensions for all layers given input_shape."""
-        _input = torch.ones([1] + list(input_shape)).to(self.device)
-        _output = self(_input)
-        return [_output[layer].shape[1] for layer in self.layers_to_extract_from]'''
-
 
 class ForwardHook:
     def __init__(self, hook_dict, layer_name: str, last_layer_to_extract: str):
