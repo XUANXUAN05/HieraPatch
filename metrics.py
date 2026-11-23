@@ -101,7 +101,6 @@ def compute_pixelwise_retrieval_metrics(anomaly_segmentations, ground_truth_mask
     import numpy as np
     from sklearn import metrics
 
-    # ---------- 1. 转成 numpy ----------
     if isinstance(anomaly_segmentations, list):
         anomaly_segmentations = np.stack(anomaly_segmentations)
     if isinstance(ground_truth_masks, list):
@@ -110,13 +109,11 @@ def compute_pixelwise_retrieval_metrics(anomaly_segmentations, ground_truth_mask
     anomaly_segmentations = np.asarray(anomaly_segmentations, dtype=np.float32)
     ground_truth_masks = np.asarray(ground_truth_masks)
 
-    # ---------- 2. 统一 anomaly map shape ----------
     if anomaly_segmentations.ndim == 4 and anomaly_segmentations.shape[1] == 1:
         anomaly_segmentations = anomaly_segmentations[:, 0]
     if anomaly_segmentations.ndim == 4 and anomaly_segmentations.shape[-1] == 1:
         anomaly_segmentations = anomaly_segmentations[..., 0]
 
-    # ---------- 3. 统一 mask shape ----------
     if ground_truth_masks.ndim == 4 and ground_truth_masks.shape[1] == 1:
         ground_truth_masks = ground_truth_masks[:, 0]
     if ground_truth_masks.ndim == 4 and ground_truth_masks.shape[-1] == 1:
@@ -138,20 +135,16 @@ def compute_pixelwise_retrieval_metrics(anomaly_segmentations, ground_truth_mask
             f"GT mask {ground_truth_masks.shape}"
         )
 
-    # ---------- 4. mask 强制二值化 ----------
     ground_truth_masks = (ground_truth_masks > 0).astype(np.uint8)
 
-    # ---------- 5. 拉平成 pixel-level ----------
     flat_scores = anomaly_segmentations.ravel()
     flat_masks = ground_truth_masks.ravel().astype(np.uint8)
 
-    # ---------- 6. 基础合法性检查 ----------
     if np.isnan(flat_scores).any() or np.isinf(flat_scores).any():
         raise ValueError("anomaly_segmentations contains NaN or Inf values.")
 
     unique_labels = np.unique(flat_masks)
     if len(unique_labels) < 2:
-        # 没有正负像素时 AUROC 没有数学意义
         return {
             "auroc": 0.0,
             "fpr": np.array([0.0, 1.0]),
@@ -161,11 +154,9 @@ def compute_pixelwise_retrieval_metrics(anomaly_segmentations, ground_truth_mask
             "optimal_fnr": 0.0,
         }
 
-    # ---------- 7. P-AUROC ----------
     fpr, tpr, thresholds = metrics.roc_curve(flat_masks, flat_scores)
     auroc = metrics.roc_auc_score(flat_masks, flat_scores)
 
-    # ---------- 8. 计算最佳阈值，修复 precision_recall_curve 长度问题 ----------
     precision, recall, pr_thresholds = metrics.precision_recall_curve(
         flat_masks,
         flat_scores
@@ -187,7 +178,6 @@ def compute_pixelwise_retrieval_metrics(anomaly_segmentations, ground_truth_mask
 
     predictions = (flat_scores >= optimal_threshold).astype(np.uint8)
 
-    # 注意：这里的 optimal_fpr / optimal_fnr 只是辅助诊断，不是标准 ROC 曲线里的 FPR/FNR
     normal_pixels = flat_masks == 0
     anomaly_pixels = flat_masks == 1
 
@@ -212,42 +202,7 @@ def compute_pixelwise_retrieval_metrics(anomaly_segmentations, ground_truth_mask
 
 import pandas as pd
 from skimage import measure
-'''def compute_pro(masks, amaps, num_th=200):
 
-    df = pd.DataFrame([], columns=["pro", "fpr", "threshold"])
-    binary_amaps = np.zeros_like(amaps, dtype=bool)
-
-    min_th = amaps.min()
-    max_th = amaps.max()
-    delta = (max_th - min_th) / num_th
-
-    k = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
-    for th in np.arange(min_th, max_th, delta):
-        binary_amaps[amaps <= th] = 0
-        binary_amaps[amaps > th] = 1
-
-        pros = []
-        for binary_amap, mask in zip(binary_amaps, masks):
-            binary_amap = cv2.dilate(binary_amap.astype(np.uint8), k)
-            for region in measure.regionprops(measure.label(mask)):
-                axes0_ids = region.coords[:, 0]
-                axes1_ids = region.coords[:, 1]
-                tp_pixels = binary_amap[axes0_ids, axes1_ids].sum()
-                pros.append(tp_pixels / region.area)
-
-        inverse_masks = 1 - masks
-        fp_pixels = np.logical_and(inverse_masks, binary_amaps).sum()
-        fpr = fp_pixels / inverse_masks.sum()
-
-        #df = df.append({"pro": np.mean(pros), "fpr": fpr, "threshold": th}, ignore_index=True)
-        df = pd.concat([df, pd.DataFrame([{"pro": np.mean(pros), "fpr": fpr, "threshold": th}])], ignore_index=True)
-
-    # Normalize FPR from 0 ~ 1 to 0 ~ 0.3
-    df = df[df["fpr"] < 0.3]
-    df["fpr"] = df["fpr"] / df["fpr"].max()
-
-    pro_auc = metrics.auc(df["fpr"], df["pro"])
-    return pro_auc'''
 def compute_pro(masks, amaps, num_th=200, fpr_limit=0.3):
     import numpy as np
     from skimage import measure
@@ -276,7 +231,6 @@ def compute_pro(masks, amaps, num_th=200, fpr_limit=0.3):
 
     records = []
 
-    # 从高阈值到低阈值，FPR 通常逐渐增大
     thresholds = np.linspace(max_th, min_th, num_th)
 
     for th in thresholds:
@@ -308,7 +262,6 @@ def compute_pro(masks, amaps, num_th=200, fpr_limit=0.3):
     fprs = np.array([r[0] for r in records])
     pros = np.array([r[1] for r in records])
 
-    # 只取 fpr <= 0.3 的部分
     keep = fprs <= fpr_limit
     if keep.sum() == 0:
         return 0.0
@@ -316,12 +269,10 @@ def compute_pro(masks, amaps, num_th=200, fpr_limit=0.3):
     fprs_keep = fprs[keep]
     pros_keep = pros[keep]
 
-    # 补起点
     if fprs_keep[0] > 0:
         fprs_keep = np.insert(fprs_keep, 0, 0.0)
         pros_keep = np.insert(pros_keep, 0, pros_keep[0])
 
-    # 补 fpr_limit 边界点
     if fprs_keep[-1] < fpr_limit:
         if fprs[-1] >= fpr_limit:
             pro_at_limit = np.interp(fpr_limit, fprs, pros)
@@ -334,45 +285,27 @@ def compute_pro(masks, amaps, num_th=200, fpr_limit=0.3):
     return metrics.auc(fprs_keep, pros_keep) / fpr_limit
 
 
-
-# 在metrics.py末尾添加以下函数
-
 def calculate_detailed_metrics(predictions, labels, class_names=None):
-    """
-    计算详细的分类指标
-
-    Args:
-        predictions: 预测标签 [N]
-        labels: 真实标签 [N]
-        class_names: 类别名称列表
-
-    Returns:
-        metrics: 指标字典
-    """
+    
     from sklearn.metrics import (
         accuracy_score, precision_score, recall_score, f1_score,
         confusion_matrix
     )
 
-    # 基础指标
     accuracy = accuracy_score(labels, predictions) * 100
 
-    # 宏平均指标
     precision_macro = precision_score(labels, predictions, average='macro', zero_division=0) * 100
     recall_macro = recall_score(labels, predictions, average='macro', zero_division=0) * 100
     f1_macro = f1_score(labels, predictions, average='macro', zero_division=0) * 100
 
-    # 加权平均指标
     precision_weighted = precision_score(labels, predictions, average='weighted', zero_division=0) * 100
     recall_weighted = recall_score(labels, predictions, average='weighted', zero_division=0) * 100
     f1_weighted = f1_score(labels, predictions, average='weighted', zero_division=0) * 100
 
-    # 每类指标
     precision_per_class = precision_score(labels, predictions, average=None, zero_division=0) * 100
     recall_per_class = recall_score(labels, predictions, average=None, zero_division=0) * 100
     f1_per_class = f1_score(labels, predictions, average=None, zero_division=0) * 100
 
-    # 混淆矩阵
     cm = confusion_matrix(labels, predictions)
 
     metrics = {
@@ -393,20 +326,13 @@ def calculate_detailed_metrics(predictions, labels, class_names=None):
 
 
 def print_comparison_table(results_dict, metric='accuracy'):
-    """
-    打印方法对比表格
-
-    Args:
-        results_dict: {method_name: results}
-        metric: 对比的指标名称
-    """
+   
     print(f"\n{'=' * 90}")
     print(f"Method Comparison - {metric.upper()}")
     print(f"{'=' * 90}")
     print(f"{'Method':<40} | {metric.capitalize():>10} | Rank")
     print(f"{'-' * 90}")
 
-    # 按指标值排序
     sorted_methods = sorted(
         results_dict.items(),
         key=lambda x: x[1].get(metric, 0),
@@ -421,14 +347,13 @@ def print_comparison_table(results_dict, metric='accuracy'):
 
 
 def save_comparison_results(results_dict, save_path='./models/baselines/comparison_results.json'):
-    """保存对比实验结果"""
+
     import json
     import os
     from datetime import datetime
 
     os.makedirs(os.path.dirname(save_path), exist_ok=True)
 
-    # 转换numpy类型为Python原生类型
     def convert_types(obj):
         import numpy as np
         if isinstance(obj, np.ndarray):
@@ -452,31 +377,19 @@ def save_comparison_results(results_dict, save_path='./models/baselines/comparis
     print(f"✓ Comparison results saved to {save_path}")
 
 
-# ============================================================
-# 简化版详细指标输出 - 添加到 metrics.py 末尾
-# ============================================================
 
 def print_detailed_metrics_simple(metrics_dict, model_name='Model', class_names=None):
-    """
-    简洁打印详细分类指标
-
-    Args:
-        metrics_dict: calculate_detailed_metrics返回的字典
-        model_name: 模型名称
-        class_names: 类别名称列表
-    """
+ 
     print(f"\n{'=' * 100}")
     print(f"Detailed Metrics: {model_name}")
     print(f"{'=' * 100}")
 
-    # 总体指标
     print(f"\nOverall Metrics:")
     print(f"  Accuracy:          {metrics_dict['accuracy']:.2f}%")
     print(f"  Precision (Macro): {metrics_dict['precision_macro']:.2f}%")
     print(f"  Recall (Macro):    {metrics_dict['recall_macro']:.2f}%")
     print(f"  F1-Score (Macro):  {metrics_dict['f1_macro']:.2f}%")
 
-    # 每类指标
     if class_names is not None:
         print(f"\nPer-Class Metrics:")
         print(f"{'Class':<25} {'Precision':<12} {'Recall':<12} {'F1-Score':<12}")
@@ -488,12 +401,10 @@ def print_detailed_metrics_simple(metrics_dict, model_name='Model', class_names=
             f1 = metrics_dict['f1_per_class'][i]
             print(f"{class_name:<25} {prec:>6.2f}%      {rec:>6.2f}%      {f1:>6.2f}%")
 
-    # 混淆矩阵
     print(f"\nConfusion Matrix:")
     cm = np.array(metrics_dict['confusion_matrix'])
 
     if class_names is not None and len(class_names) <= 10:
-        # 如果类别不多，打印带标签的混淆矩阵
         print(f"{'':>10}", end='')
         for name in class_names:
             print(f"{name[:8]:>10}", end='')
@@ -505,27 +416,19 @@ def print_detailed_metrics_simple(metrics_dict, model_name='Model', class_names=
                 print(f"{cm[i][j]:>10d}", end='')
             print()
     else:
-        # 类别太多，只打印数组
         print(cm)
 
     print(f"{'=' * 100}\n")
 
 
 def print_comparison_summary(all_results, category):
-    """
-    打印所有方法的对比总结
-
-    Args:
-        all_results: {model_name: results_dict}
-        category: 类别名称
-    """
+    
     print(f"\n{'=' * 120}")
     print(f"COMPARISON SUMMARY - {category}")
     print(f"{'=' * 120}")
     print(f"{'Model':<40} {'Accuracy':<12} {'Precision':<12} {'Recall':<12} {'F1-Score':<12}")
     print("-" * 120)
 
-    # 固定顺序
     fixed_order = [
         'Your Patch-Based Method',
         'End-to-End ResNet18',
@@ -553,7 +456,7 @@ def print_comparison_summary(all_results, category):
 
     print("=" * 120)
 
-    # 找出最佳方法
+
     best_method = None
     best_acc = 0
 
@@ -570,26 +473,18 @@ def print_comparison_summary(all_results, category):
             best_method = method_name
 
     if best_method:
-        print(f"\n🏆 Best Method: {best_method} (Accuracy: {best_acc:.2f}%)")
+        print(f"\n Best Method: {best_method} (Accuracy: {best_acc:.2f}%)")
 
     print()
 
 
 def save_all_metrics_to_json(all_results, save_path):
-    """
-    保存所有方法的详细指标到JSON
-
-    Args:
-        all_results: {model_name: results_dict}
-        save_path: 保存路径
-    """
     import json
     import os
     from datetime import datetime
 
     os.makedirs(os.path.dirname(save_path), exist_ok=True)
 
-    # 整理数据
     output = {
         'timestamp': datetime.now().isoformat(),
         'methods': {}
@@ -613,7 +508,6 @@ def save_all_metrics_to_json(all_results, save_path):
                 'f1_weighted': metrics.get('f1_weighted', 0)
             }
 
-            # 每类指标
             if 'class_names' in result:
                 class_names = result['class_names']
                 method_data['per_class'] = []
@@ -626,30 +520,18 @@ def save_all_metrics_to_json(all_results, save_path):
                         'f1': float(metrics['f1_per_class'][i])
                     })
 
-            # 混淆矩阵
             method_data['confusion_matrix'] = metrics['confusion_matrix']
 
         output['methods'][method_name] = method_data
 
-    # 保存
     with open(save_path, 'w') as f:
         json.dump(output, f, indent=2)
 
     print(f"✓ All metrics saved to {save_path}")
 
 
-# 在你的 metrics.py 末尾添加以下 5 个新函数
-# ⚠️ 不要重复添加已有的函数（calculate_detailed_metrics, print_detailed_metrics_simple 等）
-
 def print_confusion_matrix_detailed(confusion_matrix, class_names=None, title='Confusion Matrix'):
-    """
-    详细打印混淆矩阵（表格格式）
-
-    Args:
-        confusion_matrix: 混淆矩阵 (numpy array or list)
-        class_names: 类别名称列表
-        title: 标题
-    """
+   
     import numpy as np
 
     cm = np.array(confusion_matrix)
@@ -659,7 +541,6 @@ def print_confusion_matrix_detailed(confusion_matrix, class_names=None, title='C
     print(f"{title}")
     print(f"{'=' * 100}\n")
 
-    # 打印表头
     print(f"{'Predicted':<15}", end='')
     if class_names is not None:
         for name in class_names:
@@ -669,7 +550,6 @@ def print_confusion_matrix_detailed(confusion_matrix, class_names=None, title='C
             print(f"{'Class ' + str(i):<12}", end=''.rjust(15))
     print(f"{'Total':>15}")
 
-    # 打印矩阵
     print("-" * 100)
     for i in range(num_classes):
         if class_names is not None:
@@ -684,7 +564,7 @@ def print_confusion_matrix_detailed(confusion_matrix, class_names=None, title='C
             row_sum += value
         print(f"{row_sum:>15d}")
 
-    # 打印合计行
+
     print("-" * 100)
     print(f"{'Total':<15}", end='')
     col_sums = cm.sum(axis=0)
@@ -696,15 +576,6 @@ def print_confusion_matrix_detailed(confusion_matrix, class_names=None, title='C
 
 
 def plot_and_save_confusion_matrix(confusion_matrix, class_names, save_path=None, title='Confusion Matrix'):
-    """
-    绘制并保存混淆矩阵热力图
-
-    Args:
-        confusion_matrix: 混淆矩阵
-        class_names: 类别名称列表
-        save_path: 保存路径（若为None则仅显示）
-        title: 标题
-    """
     try:
         import matplotlib.pyplot as plt
         import seaborn as sns
@@ -736,14 +607,6 @@ def plot_and_save_confusion_matrix(confusion_matrix, class_names, save_path=None
 
 
 def print_per_class_metrics_detailed(metrics_dict, class_names, title='Per-Class Metrics'):
-    """
-    详细打印每类指标
-
-    Args:
-        metrics_dict: calculate_detailed_metrics返回的字典
-        class_names: 类别名称列表
-        title: 标题
-    """
     print(f"\n{'=' * 110}")
     print(f"{title}")
     print(f"{'=' * 110}\n")
@@ -756,7 +619,6 @@ def print_per_class_metrics_detailed(metrics_dict, class_names, title='Per-Class
     f1_per_class = metrics_dict['f1_per_class']
     cm = metrics_dict['confusion_matrix']
 
-    # 计算每类样本数（support）
     support_per_class = [sum(row) for row in cm]
 
     for i, class_name in enumerate(class_names):
@@ -769,7 +631,6 @@ def print_per_class_metrics_detailed(metrics_dict, class_names, title='Per-Class
 
     print("-" * 110)
 
-    # 打印平均值
     avg_precision = sum(precision_per_class) / len(precision_per_class)
     avg_recall = sum(recall_per_class) / len(recall_per_class)
     avg_f1 = sum(f1_per_class) / len(f1_per_class)
@@ -781,18 +642,6 @@ def print_per_class_metrics_detailed(metrics_dict, class_names, title='Per-Class
 
 
 def generate_classification_report(metrics_dict, class_names, model_name='Model', save_path=None):
-    """
-    生成完整的分类报告
-
-    Args:
-        metrics_dict: calculate_detailed_metrics返回的字典
-        class_names: 类别名称列表
-        model_name: 模型名称
-        save_path: 保存路径（若为None则仅打印）
-
-    Returns:
-        report_str: 报告文本
-    """
     import numpy as np
     import os
 
@@ -802,7 +651,6 @@ def generate_classification_report(metrics_dict, class_names, model_name='Model'
     report_lines.append(f"CLASSIFICATION REPORT - {model_name}")
     report_lines.append(f"{'=' * 110}\n")
 
-    # 整体指标
     report_lines.append("=" * 50)
     report_lines.append("OVERALL METRICS")
     report_lines.append("=" * 50)
@@ -815,7 +663,6 @@ def generate_classification_report(metrics_dict, class_names, model_name='Model'
     report_lines.append(f"F1-Score (Weighted):   {metrics_dict['f1_weighted']:.2f}%")
     report_lines.append("")
 
-    # 每类指标
     report_lines.append("=" * 50)
     report_lines.append("PER-CLASS METRICS")
     report_lines.append("=" * 50)
@@ -830,7 +677,6 @@ def generate_classification_report(metrics_dict, class_names, model_name='Model'
 
     report_lines.append("")
 
-    # 混淆矩阵摘要
     report_lines.append("=" * 50)
     report_lines.append("CONFUSION MATRIX")
     report_lines.append("=" * 50)
@@ -854,10 +700,8 @@ def generate_classification_report(metrics_dict, class_names, model_name='Model'
 
     report_str = "\n".join(report_lines)
 
-    # 打印
     print(report_str)
 
-    # 保存
     if save_path:
         os.makedirs(os.path.dirname(save_path), exist_ok=True)
         with open(save_path, 'w', encoding='utf-8') as f:
@@ -868,29 +712,20 @@ def generate_classification_report(metrics_dict, class_names, model_name='Model'
 
 
 def export_metrics_to_csv(all_results, save_dir='./models/baselines/results'):
-    """
-    导出所有方法的对比结果到CSV
 
-    Args:
-        all_results: {model_name: results_dict}
-        save_dir: 保存目录
-    """
     import os
     import csv
 
     os.makedirs(save_dir, exist_ok=True)
 
-    # 导出主要指标
     csv_path = os.path.join(save_dir, 'comparison_summary.csv')
 
     with open(csv_path, 'w', newline='', encoding='utf-8') as f:
         writer = csv.writer(f)
 
-        # 写表头
         headers = ['Method', 'Backbone', 'Accuracy', 'Precision', 'Recall', 'F1-Score']
         writer.writerow(headers)
 
-        # 写数据
         for method_name, result in all_results.items():
             backbone = result.get('backbone', 'N/A')
             accuracy = result.get('test_accuracy', 0.0)
@@ -906,9 +741,8 @@ def export_metrics_to_csv(all_results, save_dir='./models/baselines/results'):
             writer.writerow([method_name, backbone, f'{accuracy:.2f}',
                              f'{precision:.2f}', f'{recall:.2f}', f'{f1:.2f}'])
 
-    print(f"✓ Comparison summary exported to {csv_path}")
+    print(f" Comparison summary exported to {csv_path}")
 
-    # 导出详细的每类指标
     for method_name, result in all_results.items():
         if 'stage2_detailed_metrics' in result:
             metrics = result['stage2_detailed_metrics']
@@ -928,4 +762,4 @@ def export_metrics_to_csv(all_results, save_dir='./models/baselines/results'):
                     f1 = metrics['f1_per_class'][i]
                     writer.writerow([class_name, f'{prec:.2f}', f'{rec:.2f}', f'{f1:.2f}'])
 
-            print(f"✓ Per-class metrics for {method_name} exported")
+            print(f" Per-class metrics for {method_name} exported")
